@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>しゃがみ角度アナライザー</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@700;800&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 臨床の計測ツール。静かで、数値だけがはっきり光る
+   IDEA: SNSの解説動画と同じ「骨格線＋角度パネル」を自分の動画で再現
+   PICTURE: 動画そのものが主役。上に骨格・弧・角度パネルを重ねる
+   COLOUR and TYPE: 黒地、体幹=黄 股関節=ピンク 膝=水色 すね=緑 / M PLUS Rounded + Noto Sans JP
+   LAYOUT: タイトル→動画→操作→推移グラフ→撮り方 の一列 */
+:root{--bg:#0e0f11;--ink:#f3f3f1;--sub:#9a9ca1;--card:#1a1c20;--y:#ffc83d;--p:#ff8fc4;--b:#3cc7f0;--g:#6fd36f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans JP",sans-serif;overflow-x:clip}
+main{max-width:720px;margin:0 auto;padding:20px 16px 48px}
+h1{font:800 26px/1.2 "M PLUS Rounded 1c",sans-serif;margin:4px 0 4px}
+.lead{color:var(--sub);font-size:14px;margin:0 0 16px}
+button,.file{font:700 15px "Noto Sans JP",sans-serif;min-height:44px;padding:0 16px;border-radius:12px;border:0;background:var(--card);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+button:focus-visible,.file:focus-within{outline:3px solid var(--b);outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+.file{background:var(--y);color:#1b1400}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#status{font-size:14px;color:var(--sub);min-height:1.6em}
+.bar{height:6px;background:var(--card);border-radius:3px;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;width:0;background:var(--y);transition:width .1s}
+.stage{position:relative;width:100%;background:#000;border-radius:16px;overflow:hidden;aspect-ratio:9/16;max-height:78vh;margin:12px auto}
+.stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--sub);text-align:center;padding:24px;font-size:15px}
+.tag{position:absolute;left:4%;top:4%;background:var(--y);color:#1b1400;font:800 clamp(16px,4.4vw,24px) "M PLUS Rounded 1c",sans-serif;padding:6px 18px;border-radius:999px;display:none}
+.panel{position:absolute;left:4%;bottom:4%;background:rgba(0,0,0,.82);border-radius:16px;padding:10px 16px;display:none;min-width:46%}
+.panel div{display:flex;justify-content:space-between;align-items:center;gap:16px;font:700 clamp(14px,3.6vw,19px) "M PLUS Rounded 1c",sans-serif}
+.panel b{font-size:clamp(20px,5.6vw,32px);font-variant-numeric:tabular-nums;white-space:nowrap}
+.panel span::before{content:"";display:inline-block;width:.7em;height:.7em;border-radius:50%;background:currentColor;margin-right:.4em}
+.c-y{color:var(--y)}.c-p{color:var(--p)}.c-b{color:var(--b)}.c-g{color:var(--g)}
+.panel span{color:var(--ink)}.panel span.c-y::before{background:var(--y)}.panel span.c-p::before{background:var(--p)}.panel span.c-b::before{background:var(--b)}.panel span.c-g::before{background:var(--g)}
+.chart{background:var(--card);border-radius:14px;padding:12px;margin-top:8px}
+.chart h2,.how h2{font-size:15px;margin:0 0 6px}
+#ch{width:100%;height:120px;display:block;cursor:pointer}
+.how{margin-top:20px;color:var(--sub);font-size:14px}
+.how ul{margin:0;padding-left:1.2em}
+.note{font-size:13px;color:var(--sub)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>しゃがみ角度アナライザー</h1>
+<p class="lead">真横から撮ったスクワット動画を選ぶと、骨格と角度を重ねて「一番しゃがんだ所」を自動で見つけます。動画は端末の中だけで処理します。</p>
+
+<div class="row">
+  <label class="file">動画を選ぶ<input id="file" type="file" accept="video/*"></label>
+  <button id="play" disabled>▶ 再生</button>
+  <button id="deep" disabled>一番しゃがんだ所</button>
+  <button id="save" disabled>画像で保存</button>
+</div>
+<div id="status">まず動画を選んでください。</div>
+<div class="bar"><i id="prog"></i></div>
+
+<div class="stage" id="stage">
+  <div class="empty" id="empty">ここに動画と骨格が表示されます</div>
+  <video id="v" playsinline muted preload="auto"></video>
+  <canvas id="ov"></canvas>
+  <div class="tag" id="tag">一番しゃがんだ所</div>
+  <div class="panel" id="panel">
+    <div><span class="c-y">体幹の前傾</span><b class="c-y" id="aT">–</b></div>
+    <div><span class="c-p">股関節</span><b class="c-p" id="aH">–</b></div>
+    <div><span class="c-b">ひざ</span><b class="c-b" id="aK">–</b></div>
+    <div><span class="c-g">足首(すね)</span><b class="c-g" id="aS">–</b></div>
+  </div>
+</div>
+
+<div class="chart">
+  <h2>角度の推移 <span class="note">（タップでその時点へ移動）</span></h2>
+  <canvas id="ch"></canvas>
+</div>
+
+<div class="how">
+  <h2>角度の定義</h2>
+  <ul>
+    <li>体幹の前傾：肩–股関節の線と垂直線のなす角</li>
+    <li>股関節：屈曲角（180°−肩・股関節・膝の内角）</li>
+    <li>ひざ：屈曲角（180°−股関節・膝・足首の内角）</li>
+    <li>足首(すね)：膝–足首の線と垂直線のなす角（すねの前傾）</li>
+  </ul>
+  <h2 style="margin-top:12px">うまく撮るコツ</h2>
+  <ul>
+    <li>カメラを固定し、腰の高さで<b>真横</b>から全身を入れる</li>
+    <li>体の線が見える服、明るい部屋で</li>
+    <li>画面上の2次元角度なので、斜めから撮ると値がずれます</li>
+  </ul>
+</div>
+</main>
+
+<script type="module">
+{
+const VER='0.10.14';
+const LIB=`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}/vision_bundle.mjs`;
+const WASM=`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}/wasm`;
+const MODEL='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+const FPS=15;
+const COL={y:'#ffc83d',p:'#ff8fc4',b:'#3cc7f0',g:'#6fd36f'};
+const IDX={L:{sh:11,hip:23,kn:25,an:27,el:13,wr:15},R:{sh:12,hip:24,kn:26,an:28,el:14,wr:16}};
+const $=id=>document.getElementById(id);
+const video=$('v'),cv=$('ov'),ctx=cv.getContext('2d'),ch=$('ch');
+let lmk=null,frames=[],side='L',deep=-1,busy=false;
+
+const status=t=>{$('status').textContent=t};
+const deg=r=>r*180/Math.PI;
+const vAng=(a,b)=>deg(Math.atan2(Math.abs(a.x-b.x),b.y-a.y)); // a上 b下: 垂直からの傾き
+function inner(a,b,c){const v1=Math.atan2(a.y-b.y,a.x-b.x),v2=Math.atan2(c.y-b.y,c.x-b.x);let d=Math.abs(deg(v1-v2));return d>180?360-d:d}
+
+async function initModel(){
+  if(lmk)return lmk;
+  status('AIモデルを読み込み中…（初回は数秒かかります）');
+  const {FilesetResolver,PoseLandmarker}=await import(LIB);
+  const fs=await FilesetResolver.forVisionTasks(WASM);
+  const opt=d=>({baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:'VIDEO',numPoses:1});
+  try{lmk=await PoseLandmarker.createFromOptions(fs,opt('GPU'))}catch(e){lmk=await PoseLandmarker.createFromOptions(fs,opt('CPU'))}
+  return lmk;
+}
+function seek(t){return new Promise(res=>{let done=false;const fin=()=>{if(done)return;done=true;video.removeEventListener('seeked',fin);res()};video.addEventListener('seeked',fin);setTimeout(fin,1500);video.currentTime=t})}
+
+function calc(lm){
+  if(!lm)return null;
+  const W=cv.width,H=cv.height,ix=IDX[side],P=k=>({x:lm[ix[k]].x*W,y:lm[ix[k]].y*H});
+  const p={sh:P('sh'),hip:P('hip'),kn:P('kn'),an:P('an'),el:P('el'),wr:P('wr')};
+  return{p,trunk:vAng(p.sh,p.hip),hip:180-inner(p.sh,p.hip,p.kn),knee:180-inner(p.hip,p.kn,p.an),shin:vAng(p.kn,p.an)};
+}
+
+$('file').addEventListener('change',async e=>{
+  const f=e.target.files[0];if(!f||busy)return;
+  busy=true;setBtns(false);frames=[];deep=-1;hideInfo();
+  video.src=URL.createObjectURL(f);
+  await new Promise(r=>video.addEventListener('loadeddata',r,{once:true}));
+  $('empty').style.display='none';
+  cv.width=video.videoWidth;cv.height=video.videoHeight;
+  $('stage').style.aspectRatio=`${video.videoWidth}/${video.videoHeight}`;
+  try{await initModel();await analyze()}catch(err){status('解析できませんでした：'+err.message);busy=false;return}
+  busy=false;
+});
+
+async function analyze(){
+  video.pause();
+  const n=Math.max(1,Math.floor(video.duration*FPS));
+  const raw=[];
+  for(let i=0;i<=n;i++){
+    const t=Math.min(video.duration-0.02,i/FPS);
+    await seek(t);
+    const r=lmk.detectForVideo(video,Math.round((i+1)*1000/FPS));
+    raw.push({t,lm:r.landmarks&&r.landmarks[0]||null});
+    $('prog').style.width=(i/n*100)+'%';
+    status(`解析中… ${Math.round(i/n*100)}%`);
+  }
+  // 左右どちらがカメラ側かを、見えやすさの合計で決める
+  let sL=0,sR=0;
+  for(const f of raw)if(f.lm){for(const k of['sh','hip','kn','an']){sL+=f.lm[IDX.L[k]].visibility||0;sR+=f.lm[IDX.R[k]].visibility||0}}
+  side=sL>=sR?'L':'R';
+  frames=raw.map(f=>({t:f.t,a:calc(f.lm)}));
+  // ひざ屈曲を3点平均でならして最大の所を探す
+  let best=-1,bi=-1;
+  frames.forEach((f,i)=>{if(!f.a)return;const nb=[frames[i-1],f,frames[i+1]].filter(x=>x&&x.a);const m=nb.reduce((s,x)=>s+x.a.knee,0)/nb.length;if(m>best){best=m;bi=i}});
+  deep=bi;
+  const ok=frames.filter(f=>f.a).length;
+  if(deep<0){status('人物を検出できませんでした。全身が映るように撮り直してください。');return}
+  status(`解析完了：${ok}/${frames.length}フレームで検出（${side==='L'?'左':'右'}側を計測）`);
+  setBtns(true);drawChart();await goDeep();
+}
+
+function setBtns(on){for(const id of['play','deep','save'])$(id).disabled=!on}
+function hideInfo(){$('panel').style.display='none';$('tag').style.display='none';ctx.clearRect(0,0,cv.width,cv.height)}
+function nearest(t){return frames[Math.max(0,Math.min(frames.length-1,Math.round(t*FPS)))]}
+
+async function goDeep(){video.pause();$('play').textContent='▶ 再生';await seek(frames[deep].t);render()}
+$('deep').onclick=goDeep;
+$('play').onclick=()=>{if(video.paused){if(video.ended)video.currentTime=0;video.play();$('play').textContent='❚❚ 一時停止'}else{video.pause();$('play').textContent='▶ 再生'}};
+video.addEventListener('ended',()=>{$('play').textContent='▶ 再生'});
+
+function arc(c,a1,a2,r,col,lw){
+  let d=a2-a1;while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;
+  ctx.beginPath();ctx.arc(c.x,c.y,r,a1,a1+d,d<0);ctx.strokeStyle=col;ctx.lineWidth=lw;ctx.stroke();
+}
+const dir=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x);
+function line(a,b,col,lw,alpha=1){ctx.globalAlpha=alpha;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle=col;ctx.lineWidth=lw;ctx.lineCap='round';ctx.stroke();ctx.globalAlpha=1}
+function dot(p,r){ctx.beginPath();ctx.arc(p.x,p.y,r,0,7);ctx.fillStyle='#fff';ctx.fill();ctx.lineWidth=r*.45;ctx.strokeStyle='#222';ctx.stroke()}
+
+function drawSkeleton(c,a){
+  const H=cv.height,W=cv.width,u=Math.min(W,H)/100,{p}=a,up=-Math.PI/2;
+  c.clearRect(0,0,W,H);
+  const L=Math.hypot(p.sh.x-p.hip.x,p.sh.y-p.hip.y);
+  line(p.sh,p.el,'#fff',u*1.1,.55);line(p.el,p.wr,'#fff',u*1.1,.55);
+  line(p.hip,{x:p.hip.x,y:p.hip.y-L},'#fff',u*.35,.8);
+  line(p.an,{x:p.an.x,y:p.an.y-L*.75},'#fff',u*.35,.8);
+  line(p.sh,p.hip,COL.y,u*1.4);line(p.hip,p.kn,COL.b,u*1.4);line(p.kn,p.an,COL.g,u*1.4);
+  arc(p.hip,up,dir(p.hip,p.sh),L*.42,COL.y,u*.7);
+  arc(p.hip,dir(p.hip,p.sh),dir(p.hip,p.kn),L*.22,COL.p,u*.8);
+  arc(p.kn,dir(p.kn,p.hip),dir(p.kn,p.an),L*.2,COL.b,u*.8);
+  arc(p.an,up,dir(p.an,p.kn),L*.45,COL.g,u*.7);
+  for(const k of['sh','hip','kn','an'])dot(p[k],u*1.3);
+}
+const fmt=v=>Math.round(v)+'°';
+function render(){
+  if(!frames.length)return;
+  const f=nearest(video.currentTime);
+  if(!f||!f.a){ctx.clearRect(0,0,cv.width,cv.height);$('panel').style.display='none';$('tag').style.display='none';drawChart();return}
+  drawSkeleton(ctx,f.a);
+  $('aT').textContent=fmt(f.a.trunk);$('aH').textContent=fmt(f.a.hip);$('aK').textContent=fmt(f.a.knee);$('aS').textContent=fmt(f.a.shin);
+  $('panel').style.display='block';
+  $('tag').style.display=(frames.indexOf(f)===deep)?'block':'none';
+  drawChart();
+}
+(function loop(){if(frames.length&&!video.paused)render();requestAnimationFrame(loop)})();
+video.addEventListener('seeked',()=>{if(!busy)render()});
+
+function drawChart(){
+  const r=ch.getBoundingClientRect(),dpr=devicePixelRatio||1;
+  ch.width=r.width*dpr;ch.height=r.height*dpr;
+  const c=ch.getContext('2d');c.scale(dpr,dpr);const W=r.width,H=r.height,pad=4;
+  c.clearRect(0,0,W,H);if(!frames.length)return;
+  const dur=frames[frames.length-1].t||1,X=t=>pad+t/dur*(W-pad*2),Y=v=>H-pad-(Math.max(0,Math.min(150,v))/150)*(H-pad*2);
+  c.strokeStyle='rgba(255,255,255,.08)';c.lineWidth=1;for(const v of[0,45,90,135]){c.beginPath();c.moveTo(0,Y(v));c.lineTo(W,Y(v));c.stroke()}
+  for(const[k,col]of[['hip',COL.p],['knee',COL.b],['trunk',COL.y],['shin',COL.g]]){
+    c.beginPath();let s=false;for(const f of frames){if(!f.a){s=false;continue}const x=X(f.t),y=Y(f.a[k]);s?c.lineTo(x,y):c.moveTo(x,y);s=true}
+    c.strokeStyle=col;c.lineWidth=2;c.stroke();
+  }
+  if(deep>=0){c.fillStyle=COL.y;c.beginPath();c.arc(X(frames[deep].t),Y(frames[deep].a.knee),5,0,7);c.fill()}
+  c.strokeStyle='#fff';c.lineWidth=1.5;c.beginPath();c.moveTo(X(video.currentTime),0);c.lineTo(X(video.currentTime),H);c.stroke();
+}
+ch.addEventListener('click',async e=>{if(!frames.length)return;const r=ch.getBoundingClientRect();const dur=frames[frames.length-1].t;video.pause();$('play').textContent='▶ 再生';await seek(Math.max(0,Math.min(dur,(e.clientX-r.left)/r.width*dur)));render()});
+new ResizeObserver(drawChart).observe(ch);
+
+$('save').onclick=()=>{
+  const f=nearest(video.currentTime);if(!f||!f.a)return;
+  const W=cv.width,H=cv.height,o=document.createElement('canvas');o.width=W;o.height=H;const c=o.getContext('2d');
+  c.drawImage(video,0,0,W,H);c.drawImage(cv,0,0);
+  const u=Math.min(W,H)/100,fs=u*4.2,rows=[['体幹の前傾',f.a.trunk,COL.y],['股関節',f.a.hip,COL.p],['ひざ',f.a.knee,COL.b],['足首(すね)',f.a.shin,COL.g]];
+  const pw=W*.5,ph=fs*1.6*rows.length+fs,px=W*.04,py=H-ph-W*.04;
+  c.fillStyle='rgba(0,0,0,.82)';c.beginPath();c.roundRect(px,py,pw,ph,u*3);c.fill();
+  rows.forEach(([n,v,col],i)=>{const y=py+fs*1.3+i*fs*1.6;c.fillStyle=col;c.beginPath();c.arc(px+fs*.9,y-fs*.35,fs*.3,0,7);c.fill();
+    c.font=`700 ${fs}px "M PLUS Rounded 1c",sans-serif`;c.fillStyle='#fff';c.textAlign='left';c.fillText(n,px+fs*1.5,y);
+    c.font=`800 ${fs*1.4}px "M PLUS Rounded 1c",sans-serif`;c.fillStyle=col;c.textAlign='right';c.fillText(Math.round(v)+'°',px+pw-fs*.6,y+fs*.1)});
+  if(frames.indexOf(f)===deep){const t='一番しゃがんだ所',tf=u*4.6;c.font=`800 ${tf}px "M PLUS Rounded 1c",sans-serif`;const tw=c.measureText(t).width+tf*1.6;
+    c.fillStyle=COL.y;c.beginPath();c.roundRect(W*.04,W*.04,tw,tf*1.7,tf);c.fill();c.fillStyle='#1b1400';c.textAlign='left';c.fillText(t,W*.04+tf*.8,W*.04+tf*1.2)}
+  o.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='squat-angle.png';a.click()},'image/png');
+};
+}
+</script>
+</body>
+</html>
